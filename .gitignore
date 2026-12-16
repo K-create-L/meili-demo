@@ -1,0 +1,20 @@
+node_modules
+.next
+out
+out-pages
+*.log
+*.tsbuildinfo
+next-env.d.ts
+
+# 公开仓库只放网站本身：原图、截图、对比录屏、评审和方案文档、旧版归档都不进仓库
+.archive/
+.impeccable/
+media/src/
+media/shots/
+media/compare/
+media/web/*.json
+PRODUCT.md
+SONEVA_REMAKE.md
+DESIGN.md
+storyboard.md
+AGENTS.md
