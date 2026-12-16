@@ -19,7 +19,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # 仓库是 SHA-256 格式，actions/checkout@v4 按提交号拉取会失败；公开仓库直接 git clone
+      - name: Checkout
+        run: git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
       - uses: actions/setup-node@v4
         with:
           node-version: 22
