@@ -4,7 +4,7 @@ import { Media } from "./Media";
 import { MembersActions } from "./MembersActions";
 
 /**
- * 五项重资产：左边钉住一张铁木栈道的近景，铁木用量排成大字；右边五行，每行写成一件住客能感受到的事。
+ * 四项建造上的重资产：左边钉住一张铁木栈道的近景，铁木用量排成大字；右边四行，每行写成一件住客用得上的事。
  * 工程术语放在注释里，正文只写身体感受（PRODUCT.md「讲体验，不讲工程」）。
  */
 export function Assurance() {

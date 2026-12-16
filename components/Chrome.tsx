@@ -219,7 +219,7 @@ export function Header() {
         </nav>
         <div className="menu__aside">
           <p>马来西亚沙巴州仙本那，婆罗洲东岸的海上。</p>
-          <p className="menu__small">斗湖机场落地，乘车到仙本那码头，再坐快艇登岛。日期、人数和想做的事写进询单，顾问会回复行程建议和报价。</p>
+          <p className="menu__small">房价不在本站公开，提交询单后由顾问报价。</p>
           <button
             className="btn btn--light"
             onClick={() => {

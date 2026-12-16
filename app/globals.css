@@ -657,6 +657,17 @@ main:focus {
 .editorial__note {
   margin-top: 24px;
 }
+/* 分行的诗：整块按最长一行收窄、居中，行内左齐；行距和节距比散文宽 */
+.editorial__body--poem {
+  width: fit-content;
+  margin-inline: auto;
+  gap: 1.7em;
+}
+.editorial__body--poem .editorial__p {
+  font-size: 28px;
+  line-height: 2.05;
+  letter-spacing: 0.04em;
+}
 
 /* ---------- 三张竖卡 ---------- */
 .stays {

@@ -77,9 +77,9 @@ function validate(trip: Trip, form: Form, today: string): Errors {
   else if (trip.arrive && today && trip.arrive < today) e.arrive = "到达日期不能早于今天，请重新选择。";
   if (trip.leave && trip.arrive && trip.leave <= trip.arrive) e.leave = "离开日期要晚于到达日期，请重新选择。";
   else if (trip.leave && today && trip.leave <= today) e.leave = "离开日期要晚于今天，请重新选择。";
-  if (!form.name.trim()) e.name = "请填写称呼，顾问回复时会用到。";
+  if (!form.name.trim()) e.name = "请填写称呼。";
   const c = form.contact.trim();
-  if (!c) e.contact = "请留下手机号、微信号或邮箱，否则顾问没法联系你。";
+  if (!c) e.contact = "请留下手机号、微信号或邮箱。";
   else if (!contactOk(c)) e.contact = "这看起来不像手机号、微信号或邮箱。手机号至少 6 位数字；微信号以字母开头，6–20 位。";
   return e;
 }
@@ -441,12 +441,12 @@ function Drawer({
         {sent ? (
           <div className="drawer__done" role="status" tabIndex={-1} ref={done}>
             <p className="drawer__done-title">{sent.form.name.trim()}，询单已收到。</p>
-            <p className="drawer__done-lead">顾问会通过「{sent.form.contact.trim()}」联系你，和你一起把日期、人数和想做的事定下来。</p>
+            <p className="drawer__done-lead">顾问会通过「{sent.form.contact.trim()}」回复你。</p>
             <div className="drawer__done-actions">
               <button className="btn btn--primary" onClick={onClose}>回到页面</button>
               <button className="btn btn--ghost btn--sm" onClick={() => edit(sent)}>修改这份询单</button>
               <button className="btn btn--ghost btn--sm" onClick={() => copyInquiry(sent)}>
-                {copied ? "已复制，可以粘贴到微信" : "复制这份询单"}
+                {copied ? "已复制" : "复制这份询单"}
               </button>
             </div>
             <details className="drawer__details">
@@ -462,8 +462,8 @@ function Drawer({
             </details>
             <p className="drawer__next-h">接下来</p>
             <ol className="drawer__steps">
-              {nextSteps.map((s, i) => (
-                <li key={s}>{i === 0 ? `顾问收到询单，通过「${sent.form.contact.trim()}」联系你。` : s}</li>
+              {nextSteps.map((s) => (
+                <li key={s}>{s}</li>
               ))}
             </ol>
             <p className="drawer__pending"><span className="pending">上线前由酒店补齐</span>回复时限和企业微信二维码</p>
@@ -472,7 +472,7 @@ function Drawer({
         ) : (
           <form className="iq" onSubmit={submit} noValidate>
             <p className="iq__lead">
-              告诉我们日期、人数和想做的事，顾问会回复行程建议和报价。称呼和联系方式必填。{dateRequired && "请选择到达日期，或勾选「日期还没定」。"}
+              顾问看完会回复行程建议和报价。称呼和联系方式必填。{dateRequired && "请选择到达日期，或勾选「日期还没定」。"}
             </p>
 
             {errorKeys.length > 0 && (
@@ -598,7 +598,7 @@ function Drawer({
                 disabled={busy}
                 id="iq-contact"
                 name="contact"
-                placeholder="顾问用它联系你"
+                placeholder="任选一种"
                 value={form.contact}
                 onChange={set("contact")}
                 aria-required="true"
@@ -635,8 +635,8 @@ function Drawer({
                 name="note"
                 rows={3}
                 placeholder={trip.type === MEMBER
-                  ? "想了解会籍的哪些方面，比如储值档位、权益、家人能不能一起用"
-                  : "例如：航班号和落地时间；蜜月旅行，想安排一晚海上晚餐。带孩子的话，写上孩子的年龄。"}
+                  ? "例如：储值档位、权益，家人能不能一起用"
+                  : "例如：航班号、孩子的年龄、蜜月或纪念日"}
                 value={form.note}
                 onChange={set("note")}
               />
@@ -647,7 +647,7 @@ function Drawer({
               {failure && (
                 <div className="iq__fail" role="alert" tabIndex={-1} ref={failureBox}>
                   <p className="iq__fail-title">询单没有提交成功</p>
-                  <p>{failure}。已填的内容都还在，可以再提交一次；也可以先复制这份询单，稍后再发给我们。</p>
+                  <p>{failure}。填好的内容还在，可以再提交一次，或者先复制下来。</p>
                   <div className="iq__fail-actions">
                     <button type="submit" className="btn btn--primary btn--sm">再提交一次</button>
                     <button type="button" className="btn btn--ghost btn--sm" onClick={() => copyInquiry({ trip, picked, form })}>

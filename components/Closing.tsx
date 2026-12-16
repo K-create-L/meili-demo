@@ -223,7 +223,7 @@ export function Footer() {
           ))}
         </ul>
         <p className="footer__legal">
-          {footer.lang}。{footer.legalNote} {footer.legal}
+          {footer.lang}。{footer.legal}
         </p>
       </div>
     </footer>

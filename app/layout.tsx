@@ -4,8 +4,8 @@ import "@fontsource-variable/noto-serif-sc/index.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MEILI 度假酒店｜仙本那，海上的家",
-  description: "马来西亚沙巴州仙本那的海上度假酒店。水上私邸、诗巴丹潜水、海上餐桌与蓝眼泪，提交定制询单，由顾问安排行程与报价。",
+  title: "MEILI 度假酒店｜铁木为屋，潟湖为院",
+  description: "马来西亚沙巴州仙本那的水上别墅酒店，栈道和别墅用婆罗洲铁木建成。可以去诗巴丹潜水，房价由顾问报价。",
 };
 
 export const viewport: Viewport = {

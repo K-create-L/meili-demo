@@ -21,7 +21,7 @@ function split(text: string, brand: string[]): Glyph[] {
   return out;
 }
 
-/** 品牌长文：每个字单独一层，随滚动从淡到实逐字亮起；品牌词亮成潟湖青。 */
+/** 品牌长文（现为一段分行的诗）：每个字单独一层，随滚动从淡到实逐字亮起；品牌词亮成潟湖青。文案里的换行符渲染成换行，不参与点亮。 */
 export function Editorial() {
   const root = useRef<HTMLDivElement>(null);
   const paras = useMemo(() => editorial.paragraphs.map((p) => split(p, editorial.brand)), []);
@@ -43,9 +43,9 @@ export function Editorial() {
     });
     ro.observe(document.body);
     const off = onScroll((y) => {
-      // 段落顶部到视口 80% 处开始亮，底部到视口 45% 处全亮
+      // 段落顶部到视口 80% 处开始亮，底部到视口 70% 处全亮：诗约 450px 高，全亮时整首都在页头下方，能一眼看完
       const start = box.top - vh * 0.8;
-      const end = box.top + box.height - vh * 0.45;
+      const end = box.top + box.height - vh * 0.7;
       const p = Math.min(1, Math.max(0, (y - start) / (end - start)));
       const n = Math.round(p * chars.length);
       if (n > lit) for (let i = lit; i < n; i++) chars[i].classList.add("on");
@@ -64,20 +64,20 @@ export function Editorial() {
       <h2 id="ed-h" className="sr-only">
         {editorial.heading}
       </h2>
-      <div className="editorial__body" ref={root}>
+      <div className={`editorial__body${editorial.poem ? " editorial__body--poem" : ""}`} ref={root}>
         {paras.map((glyphs, pi) => (
           <p key={pi} className="editorial__p">
             <span className="sr-only">{editorial.paragraphs[pi]}</span>
             <span aria-hidden="true">
               {glyphs.map((g, i) => (
                 <Fragment key={i}>
-                  <span className={`lit${g.brand ? " lit--brand" : ""}`}>{g.ch}</span>
+                  {g.ch === "\n" ? <br /> : <span className={`lit${g.brand ? " lit--brand" : ""}`}>{g.ch}</span>}
                 </Fragment>
               ))}
             </span>
           </p>
         ))}
-        <p className="note editorial__note">{editorial.note}</p>
+        {editorial.note && <p className="note editorial__note">{editorial.note}</p>}
       </div>
     </section>
   );

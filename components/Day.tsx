@@ -190,7 +190,7 @@ export function Day() {
             </div>
           ))}
           <p className="day__hint">
-            {idx < n - 1 && <span aria-hidden="true">继续往下滚，看下一个时刻。</span>}
+            {idx < n - 1 && <span aria-hidden="true">往下看，是下一个时刻。</span>}
             <button className="day__skip" onClick={skip}>
               跳过这一段
             </button>
