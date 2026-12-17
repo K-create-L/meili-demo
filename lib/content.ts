@@ -232,7 +232,7 @@ export const faq = {
 
 export const closing = {
   title: "你就被照进我的心里",
-  alt: "示意图：夜里栈道尽头，两双赤脚碰到水面，泛起蓝眼泪",
+  alt: "示意图：星空下，风吹过潟湖，涟漪泛起蓝光，一路弯向右边亮着暖黄灯的水上别墅",
 };
 
 export const footer = {

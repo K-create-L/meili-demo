@@ -6,7 +6,7 @@ import day1100 from "@/media/web/day1100.jpg";
 import day1530 from "@/media/web/day1530-r5.jpg";
 import day1730 from "@/media/web/day1730-r4.jpg";
 import day2100 from "@/media/web/day2100-r2.jpg";
-import night from "@/media/web/night.jpg";
+import night from "@/media/web/night-r9.jpg";
 import stayVilla from "@/media/web/stay-villa-r4.jpg";
 import stayDive from "@/media/web/stay-dive-r4.jpg";
 import stayDine from "@/media/web/stay-dine-r5.jpg";
