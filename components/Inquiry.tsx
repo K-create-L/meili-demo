@@ -1,36 +1,54 @@
 "use client";
+import Link from "next/link";
 import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { getLenis, ignoreNextPop, popIgnored } from "@/lib/scroll";
-import { cny, guestOptions, nextSteps, packages, tripTypes, type TripType } from "@/lib/content";
+import { cnyOf, experiences, interestIds, type InterestId } from "@/lib/data";
+import type { Dict } from "@/lib/dict/zh";
+import { fmt, href, intlLocale, type Locale } from "@/lib/i18n";
+import { KEY_FORM, KEY_TRIP, prefsAllowed } from "@/lib/consent";
+import { useI18n } from "./I18n";
 import { IconClose } from "./Icons";
 
+export type TripType = "leisure" | "dive" | "member" | "group";
+const tripTypes: TripType[] = ["leisure", "dive", "member", "group"];
+export type GuestKey = "a1" | "a2" | "a2c1" | "a2c2" | "a3";
+const guestKeys: GuestKey[] = ["a1", "a2", "a2c1", "a2c2", "a3"];
+
 type Focus = "date" | "guests" | "note";
-type OpenOpts = { interest?: string; focus?: Focus; note?: string; type?: TripType };
-type Trip = { arrive: string; leave: string; undecided: boolean; month: string; guests: string; size: string; type: TripType };
+export type OpenOpts = { interest?: InterestId; focus?: Focus; note?: string; type?: TripType };
+type Trip = { arrive: string; leave: string; undecided: boolean; month: string; guests: GuestKey; size: string; type: TripType };
 type Ctx = {
   open: (opts?: OpenOpts) => void;
-  picked: string[];
-  toggle: (item: string) => void;
+  picked: InterestId[];
+  toggle: (item: InterestId) => void;
   trip: Trip;
 };
-const GROUP: TripType = "企业包岛或团队";
-const MEMBER: TripType = "黑金会籍";
-const blankTrip: Trip = { arrive: "", leave: "", undecided: false, month: "", guests: guestOptions[1], size: "", type: "度假" };
+const blankTrip: Trip = { arrive: "", leave: "", undecided: false, month: "", guests: "a2", size: "", type: "leisure" };
 
 const InquiryCtx = createContext<Ctx>({ open: () => {}, picked: [], toggle: () => {}, trip: blankTrip });
 export const useInquiry = () => useContext(InquiryCtx);
 
-// 抽屉里可选的体验：房型、诗巴丹潜水，再加六个体验包（带现网价格和人民币粗估）。
-const interestList = [
-  { name: "全景露台房", price: "" },
-  { name: "诗巴丹潜水", price: "" },
-  ...packages.items.map((p) => ({ name: p.name, price: `${p.price} ${p.unit}，${cny(p.price)}` })),
-];
+/** 询单里一项体验的名字：房型、套餐、体验从各自的文案里取，诗巴丹潜水单独一条。 */
+export function interestName(id: InterestId, t: Dict) {
+  if (id === "sipadan") return t.inquiry.sipadan;
+  const [kind, slug] = id.split(":") as ["room" | "pkg" | "exp", string];
+  if (kind === "room") return t.rooms.items[slug as keyof Dict["rooms"]["items"]].name;
+  if (kind === "pkg") return t.packages.items[slug as keyof Dict["packages"]["items"]].name;
+  const name = t.experiences.items[slug as keyof Dict["experiences"]["items"]].name;
+  return experiences.find((e) => e.slug === slug)?.status === "soon" ? `${name}${t.ui.soonTag}` : name;
+}
 
-type Field = "arrive" | "leave" | "name" | "contact";
+/** 体验的价格说明：马币标价、计价单位和人民币粗估。房型和套餐不显示价格（由顾问报价）。 */
+function interestPrice(id: InterestId, t: Dict) {
+  if (!id.startsWith("exp:")) return "";
+  const e = experiences.find((x) => `exp:${x.slug}` === id);
+  if (!e) return "";
+  return `${fmt(t.ui.rm, { n: e.rm })} ${t.units[e.unit]} · ${fmt(t.ui.approx, { n: cnyOf(e.rm) })}`;
+}
+
+type Field = "arrive" | "leave" | "name" | "contact" | "consent";
 type Errors = Partial<Record<Field, string>>;
-const fieldOrder: Field[] = ["arrive", "leave", "name", "contact"];
-const fieldName: Record<Field, string> = { arrive: "到达日期", leave: "离开日期", name: "称呼", contact: "手机、微信或邮箱" };
+const fieldOrder: Field[] = ["arrive", "leave", "name", "contact", "consent"];
 
 /** 本地时区的 yyyy-mm-dd（toISOString 是 UTC，在东八区早上 8 点前会差一天）。 */
 function localISO(d: Date) {
@@ -41,23 +59,21 @@ function nextDay(iso: string) {
   d.setDate(d.getDate() + 1);
   return localISO(d);
 }
-/** 「12月20日」这种短日期。 */
-function short(iso: string) {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${m}月${d}日`;
+/** 「12月20日」「20 Dec」这种短日期，按语言用浏览器自带的格式。 */
+function short(iso: string, lang: Locale) {
+  return new Intl.DateTimeFormat(intlLocale[lang], { month: "short", day: "numeric" }).format(new Date(`${iso}T12:00:00`));
 }
-function monthLabel(iso: string) {
-  const [year, month] = iso.split("-");
-  return `${year} 年 ${Number(month)} 月`;
+function monthLabel(iso: string, lang: Locale) {
+  return new Intl.DateTimeFormat(intlLocale[lang], { year: "numeric", month: "long" }).format(new Date(`${iso}-15T12:00:00`));
 }
-function datesText(t: Trip, empty: string) {
-  if (t.undecided) return t.month ? `大约 ${monthLabel(t.month)}` : "日期未定";
-  if (!t.arrive) return empty;
-  return t.leave ? `${short(t.arrive)} – ${short(t.leave)}` : `${short(t.arrive)} 到达`;
+function datesText(tr: Trip, empty: string, t: Dict, lang: Locale) {
+  if (tr.undecided) return tr.month ? fmt(t.inquiry.about, { month: monthLabel(tr.month, lang) }) : t.inquiry.noDates;
+  if (!tr.arrive) return empty;
+  return tr.leave ? fmt(t.inquiry.range, { a: short(tr.arrive, lang), b: short(tr.leave, lang) }) : fmt(t.inquiry.arriveOnly, { d: short(tr.arrive, lang) });
 }
-function guestsText(t: Trip) {
-  if (t.type === GROUP) return t.size ? `约 ${t.size} 位` : "团队人数";
-  return t.guests;
+function guestsText(tr: Trip, t: Dict) {
+  if (tr.type === "group") return tr.size ? fmt(t.inquiry.groupAbout, { n: tr.size }) : t.inquiry.groupDefault;
+  return t.guests[tr.guests];
 }
 
 /** 手机号（至少 6 位数字）、微信号（字母开头 6–20 位）或邮箱，满足一种即可。 */
@@ -68,43 +84,47 @@ function contactOk(v: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
 
-type Form = { name: string; contact: string; note: string };
-const blankForm: Form = { name: "", contact: "", note: "" };
+type Form = { name: string; contact: string; note: string; consent: boolean; marketing: boolean };
+const blankForm: Form = { name: "", contact: "", note: "", consent: false, marketing: false };
 
-function validate(trip: Trip, form: Form, today: string): Errors {
+function validate(trip: Trip, form: Form, today: string, t: Dict): Errors {
   const e: Errors = {};
-  if (!trip.undecided && !trip.arrive && trip.type !== MEMBER) e.arrive = "请选择到达日期；还没定的话，勾选下面的「日期还没定」。";
-  else if (trip.arrive && today && trip.arrive < today) e.arrive = "到达日期不能早于今天，请重新选择。";
-  if (trip.leave && trip.arrive && trip.leave <= trip.arrive) e.leave = "离开日期要晚于到达日期，请重新选择。";
-  else if (trip.leave && today && trip.leave <= today) e.leave = "离开日期要晚于今天，请重新选择。";
-  if (!form.name.trim()) e.name = "请填写称呼。";
+  const m = t.inquiry.errors;
+  if (!trip.undecided && !trip.arrive && trip.type !== "member") e.arrive = m.arriveReq;
+  else if (trip.arrive && today && trip.arrive < today) e.arrive = m.arrivePast;
+  if (trip.leave && trip.arrive && trip.leave <= trip.arrive) e.leave = m.leaveBefore;
+  else if (trip.leave && today && trip.leave <= today) e.leave = m.leavePast;
+  if (!form.name.trim()) e.name = m.name;
   const c = form.contact.trim();
-  if (!c) e.contact = "请留下手机号、微信号或邮箱。";
-  else if (!contactOk(c)) e.contact = "这看起来不像手机号、微信号或邮箱。手机号至少 6 位数字；微信号以字母开头，6–20 位。";
+  if (!c) e.contact = m.contactReq;
+  else if (!contactOk(c)) e.contact = m.contactBad;
+  if (!form.consent) e.consent = m.consent;
   return e;
 }
 
-type Snapshot = { trip: Trip; picked: string[]; form: Form };
-function summaryRows({ trip, picked, form }: Snapshot) {
+type Snapshot = { trip: Trip; picked: InterestId[]; form: Form; id: string; at: string };
+function summaryRows({ trip, picked, form }: Pick<Snapshot, "trip" | "picked" | "form">, t: Dict, lang: Locale) {
+  const s = t.inquiry.sum;
+  const sep = t.inquiry.listSep;
   const rows = [
-    { k: "出行类型", v: trip.type },
-    { k: "日期", v: datesText(trip, "还没定") },
+    { k: s.type, v: t.tripTypes[trip.type] },
+    { k: s.date, v: datesText(trip, s.notYet, t, lang) },
   ];
-  if (trip.type !== MEMBER) {
+  if (trip.type !== "member") {
     rows.push(
-      { k: "人数", v: trip.type === GROUP && !trip.size ? "还没定" : guestsText(trip) },
-      { k: "想要的体验", v: picked.length ? picked.join("、") : "没有选，交给顾问推荐" },
+      { k: s.guests, v: trip.type === "group" && !trip.size ? s.notYet : guestsText(trip, t) },
+      { k: s.interests, v: picked.length ? picked.map((p) => interestName(p, t)).join(sep) : s.none },
     );
   }
-  rows.push({ k: "称呼", v: form.name.trim() }, { k: "联系方式", v: form.contact.trim() });
-  if (form.note.trim()) rows.push({ k: "备注", v: form.note.trim() });
+  rows.push({ k: s.name, v: form.name.trim() }, { k: s.contact, v: form.contact.trim() });
+  if (form.note.trim()) rows.push({ k: s.note, v: form.note.trim() });
+  if (form.marketing) rows.push({ k: s.marketing, v: s.yes });
   return rows;
 }
 
-// 刷新页面不丢已填内容：存在本标签页的 sessionStorage 里，提交成功后清空。
-const KEY_TRIP = "meili-iq-trip";
-const KEY_FORM = "meili-iq-form";
+// 刷新页面不丢已填内容：访客同意了"偏好"存储时，才存在本标签页的 sessionStorage 里，提交成功后清空。
 function load<T>(key: string): T | null {
+  if (!prefsAllowed()) return null;
   try {
     const v = sessionStorage.getItem(key);
     return v ? (JSON.parse(v) as T) : null;
@@ -113,23 +133,34 @@ function load<T>(key: string): T | null {
   }
 }
 function save(key: string, v: unknown) {
+  if (!prefsAllowed()) return;
   try {
     sessionStorage.setItem(key, JSON.stringify(v));
   } catch {}
 }
+/** 存下来的旧值可能来自旧版本（当时存的是中文），不认识的一律换回默认值。 */
+function cleanTrip(raw: Partial<Trip> | undefined): Trip {
+  const t = { ...blankTrip, ...raw };
+  if (!tripTypes.includes(t.type)) t.type = "leisure";
+  if (!guestKeys.includes(t.guests)) t.guests = "a2";
+  return t;
+}
+const cleanPicked = (raw: unknown) => (Array.isArray(raw) ? raw.filter((x): x is InterestId => interestIds.includes(x as InterestId)) : []);
 
 export function InquiryProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [isOpen, setOpen] = useState(false);
-  const [{ picked, announcement }, setSelection] = useState({ picked: [] as string[], announcement: "" });
-  const setPicked = useCallback((items: string[]) => setSelection({ picked: items, announcement: "" }), []);
-  const selectInterest = useCallback((item: string, addOnly: boolean) => {
+  const [{ picked, announcement }, setSelection] = useState({ picked: [] as InterestId[], announcement: "" });
+  const setPicked = useCallback((items: InterestId[]) => setSelection({ picked: items, announcement: "" }), []);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const selectInterest = useCallback((item: InterestId, addOnly: boolean) => {
     setSelection((current) => {
       const removing = current.picked.includes(item);
       if (addOnly && removing) return current;
       const picked = removing ? current.picked.filter((x) => x !== item) : [...current.picked, item];
-      const announcement = removing
-        ? `已从询单移出：${item}，还有 ${picked.length} 项`
-        : `已加入询单：${item}，共 ${picked.length} 项`;
+      const name = interestName(item, tRef.current);
+      const announcement = fmt(removing ? tRef.current.ui.announceRemove : tRef.current.ui.announceAdd, { item: name, n: picked.length });
       return { picked, announcement };
     });
   }, []);
@@ -144,29 +175,30 @@ export function InquiryProvider({ children }: { children: React.ReactNode }) {
   // 恢复完成（状态已经换成存下的内容）以后才开始存，否则会先把空表单写回去
   const [restored, setRestored] = useState(false);
 
-  const open = useCallback((opts: OpenOpts = {}) => {
-    lastFocus.current = document.activeElement as HTMLElement;
-    const { interest, type } = opts;
-    if (interest) selectInterest(interest, true);
-    if (type) {
-      typeFromEntry.current = true;
-      setTrip((t) => ({ ...t, type }));
-    } else if (typeFromEntry.current) {
-      typeFromEntry.current = false;
-      setTrip((t) => ({ ...t, type: "度假" }));
-    }
-    setEntry({ ...opts });
-    setOpen(true);
-    // 地址栏写上 #inquiry：可以分享，刷新后还能回到询单
-    if (location.hash !== "#inquiry") {
-      history.pushState(null, "", "#inquiry");
-      pushed.current = true;
-    }
-  }, [selectInterest]);
+  const open = useCallback(
+    (opts: OpenOpts = {}) => {
+      lastFocus.current = document.activeElement as HTMLElement;
+      const { interest, type } = opts;
+      if (interest) selectInterest(interest, true);
+      if (type) {
+        typeFromEntry.current = true;
+        setTrip((tr) => ({ ...tr, type }));
+      } else if (typeFromEntry.current) {
+        typeFromEntry.current = false;
+        setTrip((tr) => ({ ...tr, type: "leisure" }));
+      }
+      setEntry({ ...opts });
+      setOpen(true);
+      // 地址栏写上 #inquiry：可以分享，刷新后还能回到询单
+      if (location.hash !== "#inquiry") {
+        history.pushState(null, "", "#inquiry");
+        pushed.current = true;
+      }
+    },
+    [selectInterest],
+  );
 
-  const toggle = useCallback((item: string) => {
-    selectInterest(item, false);
-  }, [selectInterest]);
+  const toggle = useCallback((item: InterestId) => selectInterest(item, false), [selectInterest]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -216,10 +248,10 @@ export function InquiryProvider({ children }: { children: React.ReactNode }) {
   }, [open]);
 
   useEffect(() => {
-    const saved = load<{ trip: Trip; picked: string[] }>(KEY_TRIP);
+    const saved = load<{ trip: Trip; picked: InterestId[] }>(KEY_TRIP);
     if (saved) {
-      setTrip({ ...blankTrip, ...saved.trip });
-      setPicked(saved.picked ?? []);
+      setTrip(cleanTrip(saved.trip));
+      setPicked(cleanPicked(saved.picked));
     }
     setRestored(true);
   }, [setPicked]);
@@ -230,18 +262,10 @@ export function InquiryProvider({ children }: { children: React.ReactNode }) {
   return (
     <InquiryCtx.Provider value={{ open, picked, toggle, trip }}>
       {children}
-      <p className="sr-only" aria-live="polite">{announcement}</p>
-      <Drawer
-        isOpen={isOpen}
-        onClose={close}
-        picked={picked}
-        toggle={toggle}
-        trip={trip}
-        setTrip={setTrip}
-        entry={entry}
-        setPicked={setPicked}
-        onSent={reset}
-      />
+      <p className="sr-only" aria-live="polite">
+        {announcement}
+      </p>
+      <Drawer isOpen={isOpen} onClose={close} picked={picked} toggle={toggle} trip={trip} setTrip={setTrip} entry={entry} setPicked={setPicked} onSent={reset} />
     </InquiryCtx.Provider>
   );
 }
@@ -259,14 +283,16 @@ function Drawer({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  picked: string[];
-  toggle: (item: string) => void;
+  picked: InterestId[];
+  toggle: (item: InterestId) => void;
   trip: Trip;
   setTrip: React.Dispatch<React.SetStateAction<Trip>>;
   entry: OpenOpts;
-  setPicked: (items: string[]) => void;
+  setPicked: (items: InterestId[]) => void;
   onSent: () => void;
 }) {
+  const { t, lang } = useI18n();
+  const q = t.inquiry;
   const panel = useRef<HTMLDivElement>(null);
   const done = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<Form>(blankForm);
@@ -293,8 +319,8 @@ function Drawer({
 
   // 点过一次提交以后，访客每改一处就重新校验：改好的红字立即消失，汇总也跟着更新。
   useEffect(() => {
-    if (attempted) setErrors(validate(trip, form, today));
-  }, [attempted, trip, form, today]);
+    if (attempted) setErrors(validate(trip, form, today, t));
+  }, [attempted, trip, form, today, t]);
 
   useEffect(() => {
     setBusy(false);
@@ -303,7 +329,7 @@ function Drawer({
     setCopied(false);
     const note = entry.note;
     if (note) {
-      setForm((f) => f.note.includes(note) ? f : { ...f, note: f.note ? `${f.note}\n${note}` : note });
+      setForm((f) => (f.note.includes(note) ? f : { ...f, note: f.note ? `${f.note}\n${note}` : note }));
     }
     const focusField = note ? "note" : entry.focus;
     // 每次打开都是一份干净的表单状态：不带上次的报错，也不停在上次的成功页。
@@ -360,9 +386,14 @@ function Drawer({
     el?.scrollIntoView({ block: "center" });
   }
 
-  function copyInquiry(snapshot: Snapshot) {
-    const text = summaryRows(snapshot).map((row) => `${row.k}：${row.v}`).join("\n");
-    navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {});
+  function copyInquiry(snapshot: Pick<Snapshot, "trip" | "picked" | "form"> & { id?: string }) {
+    const rows = summaryRows(snapshot, t, lang);
+    if (snapshot.id) rows.unshift({ k: q.done.id, v: snapshot.id });
+    const text = rows.map((row) => fmt(q.sum.kv, { k: row.k, v: row.v })).join("\n");
+    navigator.clipboard?.writeText(text).then(
+      () => setCopied(true),
+      () => {},
+    );
   }
 
   function edit(snapshot: Snapshot) {
@@ -374,21 +405,24 @@ function Drawer({
     panel.current?.querySelector<HTMLElement>("#iq-title")?.focus();
   }
 
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const set = (k: "name" | "contact" | "note") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitTimer.current !== undefined) return;
     setAttempted(true);
-    const next = validate(trip, form, today);
+    const next = validate(trip, form, today, t);
     setErrors(next);
     const first = fieldOrder.find((k) => next[k]);
     if (first) {
       focusError(first);
       return;
     }
-    const snapshot = { trip, picked, form };
+    // 演示用的询单编号：日期加四位随机数。正式版由后端生成。
+    const now = new Date();
+    const id = `MEILI-${localISO(now).slice(2).replace(/-/g, "")}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    const snapshot: Snapshot = { trip, picked, form, id, at: now.toISOString() };
     setBusy(true);
     panel.current?.querySelector<HTMLElement>("#iq-title")?.focus({ preventScroll: true });
     setFailure("");
@@ -397,7 +431,7 @@ function Drawer({
       submitTimer.current = undefined;
       setBusy(false);
       if (navigator.onLine === false || new URLSearchParams(location.search).has("fail")) {
-        setFailure(navigator.onLine === false ? "网络好像断开了" : "服务器暂时没有回应（演示）");
+        setFailure(navigator.onLine === false ? q.fail.offline : q.fail.server);
         return;
       }
       setSent(snapshot);
@@ -409,50 +443,53 @@ function Drawer({
   }
 
   const errorKeys = fieldOrder.filter((k) => errors[k]);
-  const dateRequired = trip.type !== MEMBER && !trip.undecided;
-  const months = today ? Array.from({ length: 12 }, (_, i) => {
-    const start = new Date(`${today}T12:00:00`);
-    start.setDate(1);
-    start.setMonth(start.getMonth() + i);
-    return localISO(start).slice(0, 7);
-  }) : [];
+  const dateRequired = trip.type !== "member" && !trip.undecided;
+  const months = today
+    ? Array.from({ length: 12 }, (_, i) => {
+        const start = new Date(`${today}T12:00:00`);
+        start.setDate(1);
+        start.setMonth(start.getMonth() + i);
+        return localISO(start).slice(0, 7);
+      })
+    : [];
+  const [consentBefore, consentAfter] = q.consent.split("{link}");
 
   return (
     <div className={`drawer ${isOpen ? "is-open" : ""}`} aria-hidden={!isOpen}>
       <div className="drawer__scrim" onClick={onClose} />
-      <div
-        className="drawer__panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="iq-title"
-        ref={panel}
-        data-lenis-prevent
-        inert={!isOpen}
-      >
+      <div className="drawer__panel" role="dialog" aria-modal="true" aria-labelledby="iq-title" ref={panel} data-lenis-prevent inert={!isOpen}>
         <div className="drawer__head">
           <h2 id="iq-title" className="drawer__title" tabIndex={-1}>
-            定制询单
+            {q.title}
           </h2>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭询单">
+          <button className="icon-btn" onClick={onClose} aria-label={q.closeAria}>
             <IconClose />
           </button>
         </div>
 
         {sent ? (
           <div className="drawer__done" role="status" tabIndex={-1} ref={done}>
-            <p className="drawer__done-title">{sent.form.name.trim()}，询单已收到。</p>
-            <p className="drawer__done-lead">顾问会通过「{sent.form.contact.trim()}」回复你。</p>
+            <p className="drawer__done-title">{fmt(q.done.title, { name: sent.form.name.trim() })}</p>
+            <p className="drawer__done-lead">{fmt(q.done.lead, { contact: sent.form.contact.trim() })}</p>
+            <p className="drawer__done-id">
+              <span>{q.done.id}</span>
+              <strong>{sent.id}</strong>
+            </p>
             <div className="drawer__done-actions">
-              <button className="btn btn--primary" onClick={onClose}>回到页面</button>
-              <button className="btn btn--ghost btn--sm" onClick={() => edit(sent)}>修改这份询单</button>
+              <button className="btn btn--primary" onClick={onClose}>
+                {q.done.back}
+              </button>
+              <button className="btn btn--ghost btn--sm" onClick={() => edit(sent)}>
+                {q.done.edit}
+              </button>
               <button className="btn btn--ghost btn--sm" onClick={() => copyInquiry(sent)}>
-                {copied ? "已复制" : "复制这份询单"}
+                {copied ? q.copied : q.copy}
               </button>
             </div>
             <details className="drawer__details">
-              <summary>查看这份询单</summary>
+              <summary>{q.done.view}</summary>
               <dl className="drawer__sum">
-                {summaryRows(sent).map((r) => (
+                {summaryRows(sent, t, lang).map((r) => (
                   <div key={r.k}>
                     <dt>{r.k}</dt>
                     <dd>{r.v}</dd>
@@ -460,51 +497,53 @@ function Drawer({
                 ))}
               </dl>
             </details>
-            <p className="drawer__next-h">接下来</p>
+            <p className="drawer__next-h">{q.done.next}</p>
             <ol className="drawer__steps">
-              {nextSteps.map((s) => (
+              {q.steps.map((s) => (
                 <li key={s}>{s}</li>
               ))}
             </ol>
-            <p className="drawer__pending"><span className="pending">上线前由酒店补齐</span>回复时限和企业微信二维码</p>
-            <p className="drawer__demo">这是演示版，询单不会真的发出；正式版会推送给酒店顾问。</p>
+            <p className="drawer__pending">
+              <span className="pending">{t.ui.pending}</span>
+              {q.done.pending}
+            </p>
+            <p className="drawer__demo">{q.done.demo}</p>
           </div>
         ) : (
           <form className="iq" onSubmit={submit} noValidate>
             <p className="iq__lead">
-              顾问看完会回复行程建议和报价。称呼和联系方式必填。{dateRequired && "请选择到达日期，或勾选「日期还没定」。"}
+              {q.lead}
+              {dateRequired && q.leadDate}
             </p>
 
             {errorKeys.length > 0 && (
               <p className="iq__summary" role="alert">
-                还有 {errorKeys.length} 项需要补上：{errorKeys.map((k, i) => (
+                {fmt(q.errSummary, { n: errorKeys.length })}
+                {errorKeys.map((k, i) => (
                   <Fragment key={k}>
-                    {i > 0 && "、"}
-                    <button type="button" className="iq__errlink" onClick={() => focusError(k)}>{fieldName[k]}</button>
+                    {i > 0 && q.listSep}
+                    <button type="button" className="iq__errlink" onClick={() => focusError(k)}>
+                      {q.fields[k]}
+                    </button>
                   </Fragment>
-                ))}。
+                ))}
+                {q.listEnd}
               </p>
             )}
 
             <fieldset className="iq__chips" disabled={busy}>
-              <legend className="iq__legend">出行类型</legend>
-              {tripTypes.map((t) => (
-                <label key={t} className="chip">
-                  <input
-                    type="radio"
-                    name="type"
-                    value={t}
-                    checked={trip.type === t}
-                    onChange={() => setTrip((s) => ({ ...s, type: t }))}
-                  />
-                  <span>{t}</span>
+              <legend className="iq__legend">{q.type}</legend>
+              {tripTypes.map((ty) => (
+                <label key={ty} className="chip">
+                  <input type="radio" name="type" value={ty} checked={trip.type === ty} onChange={() => setTrip((s) => ({ ...s, type: ty }))} />
+                  <span>{t.tripTypes[ty]}</span>
                 </label>
               ))}
             </fieldset>
 
             <fieldset className="iq__row" disabled={busy}>
-              <legend className="iq__legend">出行日期</legend>
-              <FieldBox id="iq-arrive" label={dateRequired ? "到达" : "到达（选填）"} error={errors.arrive}>
+              <legend className="iq__legend">{q.dates}</legend>
+              <FieldBox id="iq-arrive" label={dateRequired ? q.arrive : q.arriveOpt} error={errors.arrive}>
                 <input
                   id="iq-arrive"
                   name="arrive"
@@ -518,7 +557,7 @@ function Drawer({
                   aria-describedby="iq-arrive-err"
                 />
               </FieldBox>
-              <FieldBox id="iq-leave" label="离开（选填）" error={errors.leave}>
+              <FieldBox id="iq-leave" label={q.leaveOpt} error={errors.leave}>
                 <input
                   id="iq-leave"
                   name="leave"
@@ -532,60 +571,71 @@ function Drawer({
                 />
               </FieldBox>
               <label className="iq__check">
-                <input type="checkbox" checked={trip.undecided} onChange={(e) => {
-                  const undecided = e.target.checked;
-                  setTrip((t) => ({ ...t, undecided, arrive: "", leave: "" }));
-                }} />
-                <span>日期还没定</span>
+                <input
+                  type="checkbox"
+                  checked={trip.undecided}
+                  onChange={(e) => {
+                    const undecided = e.target.checked;
+                    setTrip((tr) => ({ ...tr, undecided, arrive: "", leave: "" }));
+                  }}
+                />
+                <span>{q.undecided}</span>
               </label>
               {trip.undecided && (
-                <FieldBox id="iq-month" label="大概几月（选填）">
-                  <select id="iq-month" value={trip.month} onChange={(e) => setTrip((t) => ({ ...t, month: e.target.value }))}>
-                    <option value="">还说不准</option>
-                    {months.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
+                <FieldBox id="iq-month" label={q.month}>
+                  <select id="iq-month" value={trip.month} onChange={(e) => setTrip((tr) => ({ ...tr, month: e.target.value }))}>
+                    <option value="">{q.monthUnsure}</option>
+                    {months.map((month) => (
+                      <option key={month} value={month}>
+                        {monthLabel(month, lang)}
+                      </option>
+                    ))}
                   </select>
                 </FieldBox>
               )}
             </fieldset>
 
-            {trip.type !== MEMBER && (trip.type === GROUP ? (
-              <FieldBox id="iq-guests" label="大概人数（选填）">
-                <input
-                  disabled={busy}
-                  id="iq-guests"
-                  name="size"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={9999}
-                  placeholder="例如 30"
-                  value={trip.size}
-                  onChange={(e) => setTrip((s) => ({ ...s, size: e.target.value.replace(/\D/g, "") }))}
-                />
-              </FieldBox>
-            ) : (
-              <FieldBox id="iq-guests" label="人数">
-                <select
-                  disabled={busy}
-                  id="iq-guests"
-                  name="guests"
-                  value={trip.guests}
-                  onChange={(e) => setTrip((s) => ({ ...s, guests: e.target.value }))}
-                >
-                  {guestOptions.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
-              </FieldBox>
-            ))}
+            {trip.type !== "member" &&
+              (trip.type === "group" ? (
+                <FieldBox id="iq-guests" label={q.groupSize}>
+                  <input
+                    disabled={busy}
+                    id="iq-guests"
+                    name="size"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={9999}
+                    placeholder={q.groupPh}
+                    value={trip.size}
+                    onChange={(e) => setTrip((s) => ({ ...s, size: e.target.value.replace(/\D/g, "") }))}
+                  />
+                </FieldBox>
+              ) : (
+                <FieldBox id="iq-guests" label={q.guests}>
+                  <select
+                    disabled={busy}
+                    id="iq-guests"
+                    name="guests"
+                    value={trip.guests}
+                    onChange={(e) => setTrip((s) => ({ ...s, guests: e.target.value as GuestKey }))}
+                  >
+                    {guestKeys.map((g) => (
+                      <option key={g} value={g}>
+                        {t.guests[g]}
+                      </option>
+                    ))}
+                  </select>
+                </FieldBox>
+              ))}
 
-            <FieldBox id="iq-name" label="称呼" error={errors.name}>
+            <FieldBox id="iq-name" label={q.name} error={errors.name}>
               <input
                 disabled={busy}
                 id="iq-name"
                 name="name"
                 autoComplete="name"
-                placeholder="例如：王先生"
+                placeholder={q.namePh}
                 value={form.name}
                 onChange={set("name")}
                 aria-required="true"
@@ -593,12 +643,12 @@ function Drawer({
                 aria-describedby="iq-name-err"
               />
             </FieldBox>
-            <FieldBox id="iq-contact" label="手机、微信或邮箱" error={errors.contact}>
+            <FieldBox id="iq-contact" label={q.contact} error={errors.contact}>
               <input
                 disabled={busy}
                 id="iq-contact"
                 name="contact"
-                placeholder="任选一种"
+                placeholder={q.contactPh}
                 value={form.contact}
                 onChange={set("contact")}
                 aria-required="true"
@@ -607,57 +657,85 @@ function Drawer({
               />
             </FieldBox>
 
-            {trip.type !== MEMBER && (
+            {trip.type !== "member" && (
               <fieldset className="iq__chips" disabled={busy}>
-                <legend className="iq__legend">想要的体验（可多选，选填）</legend>
-                {interestList.map((item) => (
-                  <label key={item.name} className="chip">
-                    <input
-                      type="checkbox"
-                      name="interest"
-                      value={item.name}
-                      checked={picked.includes(item.name)}
-                      onChange={() => toggle(item.name)}
-                    />
-                    <span>
-                      {item.name}
-                      {item.price && <small className="chip__price">{item.price}</small>}
-                    </span>
-                  </label>
-                ))}
+                <legend className="iq__legend">{q.interests}</legend>
+                {interestIds.map((id) => {
+                  const price = interestPrice(id, t);
+                  return (
+                    <label key={id} className="chip">
+                      <input type="checkbox" name="interest" value={id} checked={picked.includes(id)} onChange={() => toggle(id)} />
+                      <span>
+                        {interestName(id, t)}
+                        {price && <small className="chip__price">{price}</small>}
+                      </span>
+                    </label>
+                  );
+                })}
               </fieldset>
             )}
 
-            <FieldBox id="iq-note" label="还想告诉我们的（选填）">
+            <FieldBox id="iq-note" label={q.note}>
               <textarea
                 disabled={busy}
                 id="iq-note"
                 name="note"
                 rows={3}
-                placeholder={trip.type === MEMBER
-                  ? "例如：储值档位、权益，家人能不能一起用"
-                  : "例如：航班号、孩子的年龄、蜜月或纪念日"}
+                placeholder={trip.type === "member" ? q.notePhMember : q.notePh}
                 value={form.note}
                 onChange={set("note")}
               />
             </FieldBox>
 
+            <div className={`field field--check ${errors.consent ? "has-error" : ""}`}>
+              <label className="iq__consent">
+                <input
+                  id="iq-consent"
+                  type="checkbox"
+                  disabled={busy}
+                  checked={form.consent}
+                  onChange={(e) => setForm((f) => ({ ...f, consent: e.target.checked }))}
+                  aria-required="true"
+                  aria-invalid={!!errors.consent}
+                  aria-describedby="iq-consent-err"
+                />
+                <span>
+                  {consentBefore}
+                  <Link href={href(lang, "/privacy")} target="_blank">
+                    {q.consentLink}
+                  </Link>
+                  {consentAfter}
+                </span>
+              </label>
+              <p id="iq-consent-err" className="field__error">
+                {errors.consent}
+              </p>
+            </div>
+            {trip.type === "member" && (
+              <label className="iq__consent iq__consent--opt">
+                <input type="checkbox" disabled={busy} checked={form.marketing} onChange={(e) => setForm((f) => ({ ...f, marketing: e.target.checked }))} />
+                <span>{q.marketing}</span>
+              </label>
+            )}
+
             <div className="iq__submit">
-              <p className="note">联系方式只用于顾问回复这份询单。隐私政策随正式版一起上线。演示版提交后不会真的发出。</p>
+              <p className="note">{q.demo}</p>
               {failure && (
                 <div className="iq__fail" role="alert" tabIndex={-1} ref={failureBox}>
-                  <p className="iq__fail-title">询单没有提交成功</p>
-                  <p>{failure}。填好的内容还在，可以再提交一次，或者先复制下来。</p>
+                  <p className="iq__fail-title">{q.fail.title}</p>
+                  <p>{fmt(q.fail.body, { reason: failure })}</p>
                   <div className="iq__fail-actions">
-                    <button type="submit" className="btn btn--primary btn--sm">再提交一次</button>
+                    <button type="submit" className="btn btn--primary btn--sm">
+                      {q.fail.retry}
+                    </button>
                     <button type="button" className="btn btn--ghost btn--sm" onClick={() => copyInquiry({ trip, picked, form })}>
-                      {copied ? "已复制" : "复制这份询单"}
+                      {copied ? q.copied : q.copy}
                     </button>
                   </div>
                 </div>
               )}
               <button type="submit" disabled={busy} aria-busy={busy} className={`btn btn--primary btn--block${busy ? " is-busy" : ""}`}>
-                {busy ? "正在提交…" : "提交询单"}
+                {busy ? q.submitting : q.submit}
               </button>
             </div>
           </form>
@@ -684,18 +762,19 @@ function FieldBox({ id, label, error, children }: { id: string; label: string; e
 /** 首屏和收尾共用的询单条：三格，点哪格就打开询单并聚焦对应字段；已填的日期和人数会显示在格子里。 */
 export function InquiryBar() {
   const { open, trip } = useInquiry();
+  const { t, lang } = useI18n();
   return (
     <div className="iqbar">
       <button className="iqbar__cell" onClick={() => open({ focus: "date" })}>
-        <span className="iqbar__k">出行日期</span>
-        <span className="iqbar__v">{datesText(trip, "选择日期")}</span>
+        <span className="iqbar__k">{t.inquiry.bar.dates}</span>
+        <span className="iqbar__v">{datesText(trip, t.inquiry.bar.pick, t, lang)}</span>
       </button>
       <button className="iqbar__cell" onClick={() => open({ focus: "guests" })}>
-        <span className="iqbar__k">人数</span>
-        <span className="iqbar__v">{guestsText(trip)}</span>
+        <span className="iqbar__k">{t.inquiry.bar.guests}</span>
+        <span className="iqbar__v">{guestsText(trip, t)}</span>
       </button>
       <button className="iqbar__go" onClick={() => open()}>
-        开始定制
+        {t.ui.start}
       </button>
     </div>
   );

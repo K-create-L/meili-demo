@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { hero } from "@/lib/content";
+import { useI18n } from "./I18n";
 import { img } from "@/lib/images";
 import { onScroll, reducedMotion } from "@/lib/scroll";
 import { Media } from "./Media";
@@ -8,6 +8,8 @@ import { InquiryBar } from "./Inquiry";
 
 /** 首屏：全幅影像。往下滚第一屏时，影像收缩成内嵌画框，文字上移淡出。只改 transform 和 opacity。 */
 export function Hero() {
+  const { t } = useI18n();
+  const hero = t.home.hero;
   const frame = useRef<HTMLDivElement>(null);
   const copy = useRef<HTMLDivElement>(null);
 
@@ -35,9 +37,9 @@ export function Hero() {
   }, []);
 
   return (
-    <section className="hero" id="top" aria-label="首屏">
+    <section className="hero" id="top" aria-label={hero.label}>
       <div className="hero__frame" ref={frame}>
-        <Media src={img.hero} alt={hero.alt} sizes="100vw" priority className="hero__media" />
+        <Media src={img.hero} alt={t.img.hero} sizes="100vw" priority className="hero__media" />
         <div className="hero__shade" />
         <div className="hero__scrim" />
       </div>

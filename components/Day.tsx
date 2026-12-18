@@ -1,12 +1,22 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { day } from "@/lib/content";
-import { img } from "@/lib/images";
+import { img, type ImgKey } from "@/lib/images";
+import type { InterestId } from "@/lib/data";
+import { fmt } from "@/lib/i18n";
+import { useI18n } from "./I18n";
 import { getLenis, measure, onScroll } from "@/lib/scroll";
 import { Media } from "./Media";
 import { useInquiry } from "./Inquiry";
 
-const n = day.slides.length;
+// 五个时刻里不随语言变的部分：时间、配图、文字放在哪一边、按钮是"加入询单"（interest）还是"打开询单写备注"（note）。
+const meta: { time: string; img: ImgKey; side: "left" | "right"; interest?: InterestId }[] = [
+  { time: "09:00", img: "day0900", side: "left" },
+  { time: "11:00", img: "day1100", side: "right", interest: "sipadan" },
+  { time: "15:30", img: "day1530", side: "left" },
+  { time: "17:30", img: "day1730", side: "left" },
+  { time: "21:00", img: "day2100", side: "left" },
+];
+const n = meta.length;
 // 每个时刻占 70% 屏的滚动距离（整段 450svh，比一屏一个时刻短四分之一）。
 // PageDown 一次滚 87.5% 屏，会越过一个时刻，所以钉住期间由下面的按键处理逐个翻。
 const STEP_VH = 70;
@@ -16,6 +26,8 @@ const STEP_VH = 70;
  * 不自动播放，画面只随访客自己的滚动变化；点标签或用方向键可以直接跳到某个时刻。
  */
 export function Day() {
+  const { t } = useI18n();
+  const day = t.home.day;
   const [idx, setIdx] = useState(0);
   const { open, picked, toggle } = useInquiry();
   const root = useRef<HTMLElement>(null);
@@ -120,11 +132,11 @@ export function Day() {
       style={{ height: `${100 + n * STEP_VH}svh` }}
     >
       {/* 文字块放在画面主体的另一侧：多数时刻在左下，11:00 的海龟在左边，文字换到右下 */}
-      <div className="day__pin" data-side={day.slides[idx].side}>
+      <div className="day__pin" data-side={meta[idx].side}>
         <div className="day__stage">
-          {day.slides.map((s, i) => (
+          {meta.map((s, i) => (
             <div key={s.time} className={`day__slide ${i === idx ? "is-active" : ""}`} aria-hidden={i !== idx}>
-              <Media src={img.day[s.img as keyof typeof img.day]} alt={s.alt} sizes="100vw" className="day__media" />
+              <Media src={img[s.img]} alt={t.img[s.img]} sizes="100vw" className="day__media" />
             </div>
           ))}
           <div className="day__shade" />
@@ -135,10 +147,10 @@ export function Day() {
         <p className="day__label" aria-hidden="true">
           {day.label}
         </p>
-        <div className="day__tabs" role="tablist" aria-label="一天里的时刻">
+        <div className="day__tabs" role="tablist" aria-label={day.tablist}>
           {day.slides.map((s, i) => (
             <button
-              key={s.time}
+              key={meta[i].time}
               ref={(b) => {
                 tabs.current[i] = b;
               }}
@@ -159,7 +171,7 @@ export function Day() {
                   }}
                 />
               </span>
-              <span className="day__time">{s.time}</span>
+              <span className="day__time">{meta[i].time}</span>
               <span className="day__tabname">{s.tab}</span>
             </button>
           ))}
@@ -168,7 +180,7 @@ export function Day() {
         <div className="day__copy" data-hdr-text>
           {day.slides.map((s, i) => (
             <div
-              key={s.time}
+              key={meta[i].time}
               id={`day-panel-${i}`}
               role="tabpanel"
               aria-labelledby={`day-tab-${i}`}
@@ -178,21 +190,29 @@ export function Day() {
               <h2 className="h-section day__title">{s.title}</h2>
               <p className="day__text">{s.text}</p>
               {/* 两种入口长得不一样：下划线文字只在原地加入或移出，描边按钮会打开询单 */}
-              {s.act.name ? (
-                <button className={`day__act ${picked.includes(s.act.name) ? "is-on" : ""}`} onClick={() => toggle(s.act.name ?? "")}>
-                  {picked.includes(s.act.name) ? `已加入询单：${s.act.name}（再点移出）` : `加入询单：${s.act.name}`}
-                </button>
-              ) : (
-                <button className="btn btn--ghost-light btn--sm day__open" onClick={() => open({ focus: "note", note: s.act.note })}>
-                  {s.act.label}
-                </button>
-              )}
+              {(() => {
+                const id = meta[i].interest;
+                if (!id) {
+                  return (
+                    <button className="btn btn--ghost-light btn--sm day__open" onClick={() => open({ focus: "note", note: s.note })}>
+                      {s.label}
+                    </button>
+                  );
+                }
+                const on = picked.includes(id);
+                const name = t.inquiry.sipadan;
+                return (
+                  <button className={`day__act ${on ? "is-on" : ""}`} onClick={() => toggle(id)}>
+                    {fmt(on ? day.added : day.add, { name })}
+                  </button>
+                );
+              })()}
             </div>
           ))}
           <p className="day__hint">
-            {idx < n - 1 && <span aria-hidden="true">往下看，是下一个时刻。</span>}
+            {idx < n - 1 && <span aria-hidden="true">{day.next}</span>}
             <button className="day__skip" onClick={skip}>
-              跳过这一段
+              {day.skip}
             </button>
           </p>
         </div>

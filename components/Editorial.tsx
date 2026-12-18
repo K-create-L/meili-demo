@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef } from "react";
-import { editorial } from "@/lib/content";
+import { useI18n } from "./I18n";
 import { measure, onScroll, reducedMotion } from "@/lib/scroll";
 
 type Glyph = { ch: string; brand: boolean };
@@ -23,8 +23,10 @@ function split(text: string, brand: string[]): Glyph[] {
 
 /** 品牌长文（现为一段分行的诗）：每个字单独一层，随滚动从淡到实逐字亮起；品牌词亮成潟湖青。文案里的换行符渲染成换行，不参与点亮。 */
 export function Editorial() {
+  const { t } = useI18n();
+  const editorial = t.home.editorial;
   const root = useRef<HTMLDivElement>(null);
-  const paras = useMemo(() => editorial.paragraphs.map((p) => split(p, editorial.brand)), []);
+  const paras = useMemo(() => editorial.paragraphs.map((p) => split(p, editorial.brand)), [editorial]);
 
   useEffect(() => {
     const el = root.current;
@@ -64,7 +66,7 @@ export function Editorial() {
       <h2 id="ed-h" className="sr-only">
         {editorial.heading}
       </h2>
-      <div className={`editorial__body${editorial.poem ? " editorial__body--poem" : ""}`} ref={root}>
+      <div className="editorial__body editorial__body--poem" ref={root}>
         {paras.map((glyphs, pi) => (
           <p key={pi} className="editorial__p">
             <span className="sr-only">{editorial.paragraphs[pi]}</span>
